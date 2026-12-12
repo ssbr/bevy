@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": "../../crates/bevy_ecs/src/entity",
+    "crate_root": "hash.rs",
+    "crate_name": "bevy_ecs_entity_hash",
+    "source_files": ["hash.rs"]
+  },
+  "scope": {
+    "kind": "selected_unit",
+    "roots": [
+      "EntityHasher::hash_for_64_bit",
+      "EntityHasher::hash_for_32_bit"
+    ]
+  },
+  "proof": {
+    "source_root": ".",
+    "sources": [
+      { "module": "Spec", "path": "Spec.lean", "role": "specification" },
+      { "module": "Proof", "path": "Proof.lean", "role": "proof" }
+    ]
+  }
+}

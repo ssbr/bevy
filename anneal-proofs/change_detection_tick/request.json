@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": ".",
+    "crate_root": "subject.rs",
+    "crate_name": "bevy_ecs_change_detection_tick",
+    "source_files": ["subject.rs"]
+  },
+  "scope": {
+    "kind": "selected_unit",
+    "roots": [
+      "tick_is_newer_than",
+      "summary_conservative",
+      "summary_may_have_changed",
+      "tick_check_tick",
+      "summary_check_tick"
+    ]
+  },
+  "proof": {
+    "source_root": ".",
+    "sources": [
+      { "module": "Spec", "path": "Spec.lean", "role": "specification" },
+      { "module": "Proof", "path": "Proof.lean", "role": "proof" }
+    ]
+  }
+}
