@@ -343,3 +343,66 @@ impl<T> ThinArrayPtr<T> {
         unsafe { core::slice::from_raw_parts(self.data.as_ptr(), slice_len) }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ThinArrayPtr;
+
+    /// Regression test for immediate UB in `ThinArrayPtr::last_element` when `current_len == 0`.
+    ///
+    /// # How this bug was found
+    /// Found and formally proved using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/thin_array_ptr/`). While formally verifying `ThinArrayPtr::last_element`,
+    /// Anneal's MIR semantics proved `ReachesResultV2 ... queryZeroLen (.fault .undefined)` and
+    /// `¬ WellFormedV2 ... queryZeroLen`: `bool::then_some` evaluates its argument eagerly, so
+    /// calling `last_element(0)` computes `self.data.as_ptr().add(current_len - 1)` before
+    /// checking `current_len != 0`. In debug builds this panics on unsigned underflow; in release
+    /// builds (`cargo +nightly miri test --release`) `0usize - 1` wraps to `usize::MAX` and
+    /// `ptr::add(usize::MAX)` triggers immediate Undefined Behavior under Miri.
+    #[test]
+    fn last_element_zero_len_ub() {
+        let mut arr = ThinArrayPtr::<u32>::with_capacity(4);
+        // SAFETY: `arr` has capacity 4 and length 0.
+        let last = unsafe { arr.last_element(0) };
+        assert_eq!(last, None);
+        // SAFETY: `arr` has capacity 4 and length 0.
+        unsafe { arr.drop(4, 0) };
+    }
+
+    /// Regression test showing the same `ThinArrayPtr::last_element(0)` UB is reachable through
+    /// the public `ThinArrayPtr::clear_elements` / `ThinArrayPtr::drop` API for any `T` with
+    /// `needs_drop::<T>() == true`.
+    ///
+    /// # How this bug was found
+    /// Found as the public entry point to the `ThinArrayPtr::last_element(0)` UB formally proved
+    /// in Google Anneal (`anneal-proofs/thin_array_ptr/`). `clear_elements` loops with
+    /// `while let Some(to_drop) = self.last_element(current_len)` and inevitably calls
+    /// `last_element(0)` on termination. Under `cargo +nightly miri test --release`, Miri flags
+    /// immediate Undefined Behavior on the `ptr::add(usize::MAX)` inside `last_element(0)`.
+    #[test]
+    fn clear_elements_triggers_last_element_zero_len_ub() {
+        let mut arr = ThinArrayPtr::<alloc::boxed::Box<u32>>::with_capacity(4);
+        // SAFETY: index 0 is within capacity 4.
+        unsafe { arr.initialize_unchecked(0, alloc::boxed::Box::new(42)) };
+        // SAFETY: `arr` has capacity 4 and length 1; dropping calls `clear_elements(1)` which
+        // calls `last_element(0)` after dropping element 0.
+        unsafe { arr.drop(4, 1) };
+    }
+
+    /// Regression test for ZST `GlobalAlloc::dealloc` UB in `ThinArrayPtr::drop`.
+    ///
+    /// # How this bug was found
+    /// Found by manual static audit of `ThinArrayPtr` while surveying `crates/bevy_ecs/src/storage/`
+    /// for Google Anneal verification targets (documented as Static Finding S2 in
+    /// `anneal-proofs/REPORT.md`). Unlike `ThinArrayPtr::alloc`, `realloc`, and `dealloc` (which
+    /// all guard allocations with `if size_of::<T>() != 0`), `ThinArrayPtr::drop` checks only
+    /// `if current_capacity != 0` and passes `NonNull::dangling()` with a zero-sized `Layout` to
+    /// `alloc::alloc::dealloc`, which fails immediately with Undefined Behavior under Miri
+    /// (`cargo +nightly miri test`).
+    #[test]
+    fn drop_zst_with_nonzero_capacity_ub() {
+        let mut arr = ThinArrayPtr::<()>::with_capacity(4);
+        // SAFETY: `arr` was allocated with capacity 4 and length 0.
+        unsafe { arr.drop(4, 0) };
+    }
+}

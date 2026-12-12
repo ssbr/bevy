@@ -481,4 +481,39 @@ mod tests {
         assert_eq!(r2.min, UVec2::new(1, 1));
         assert_eq!(r2.max, UVec2::new(11, 11));
     }
+
+    /// Regression test for `URect::inflate(i32::MIN)` overflow / wraparound producing a
+    /// non-empty shifted rectangle instead of `URect::EMPTY`.
+    ///
+    /// # How this bug was found
+    /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/bevy_math_rects/`, witness `Spec.qUrectInflateMin`). `URect::inflate`
+    /// negates `expansion` via `-expansion`, which panics on signed overflow in debug builds and
+    /// wraps `-i32::MIN == i32::MIN` in release builds, shifting `min` downward by `2^31` so
+    /// `[u32::MAX - 10, u32::MAX].inflate(i32::MIN)` yields the non-empty rect
+    /// `[2147483637, 2147483647]` (width 10) instead of `URect::EMPTY`.
+    #[test]
+    fn rect_inflate_i32_min_returns_empty() {
+        let r = URect::new(u32::MAX - 10, u32::MAX - 10, u32::MAX, u32::MAX);
+        assert_eq!(r.inflate(i32::MIN), URect::EMPTY);
+    }
+
+    /// Regression test for `URect::inflate` returning a degenerate point `(min, min)` instead of
+    /// the documented `URect::EMPTY`, which silently corrupts subsequent `URect::union` calls.
+    ///
+    /// # How this bug was found
+    /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/bevy_math_rects/`, witnesses `Spec.qUrectInflateCollapse`,
+    /// `Spec.qUrectUnionWithCollapsed`, and `Spec.qUrectUnionWithRealEmpty`). Despite the doc
+    /// comment promising `URect::EMPTY`, shrinking `[4, 6]` by `-2` returns `URect { min: 4, max: 4 }`,
+    /// causing `union([10, 20], collapsed)` to expand to `[4, 20]` instead of `[10, 20]`.
+    #[test]
+    fn rect_inflate_negative_returns_empty() {
+        let r = URect::new(4, 4, 6, 6);
+        let collapsed = r.inflate(-2);
+        assert_eq!(collapsed, URect::EMPTY);
+
+        let other = URect::new(10, 10, 20, 20);
+        assert_eq!(other.union(collapsed), other);
+    }
 }

@@ -1698,4 +1698,50 @@ mod tests {
         entities.dedup();
         assert_eq!(pre_len, entities.len());
     }
+
+    /// Regression test for `SparseSetIndex` corruption on all non-zero `EntityIndex` values
+    /// (and transitively `Entity` and `SparseArray<EntityIndex, V>::iter()`).
+    ///
+    /// # How this bug was found
+    /// Found and universally proved using Google Anneal (Profile v1, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/entity_sparse_set_index/`, theorem `Spec.sparseSetIndexAlwaysBroken`).
+    /// `EntityIndex(NonMaxU32)` stores its bits bitwise-inverted (`index ^ u32::MAX`), but
+    /// `EntityIndex::sparse_set_index` returns the un-inverted logical `self.index()` while
+    /// `EntityIndex::get_sparse_set_index` calls `EntityIndex::from_bits(value as u32)` without
+    /// inverting. Anneal proved that for every `1 <= x < u32::MAX`, round-tripping returns
+    /// `!x != x` (e.g. `EntityIndex(1)` becomes `EntityIndex(4294967294)`).
+    #[test]
+    fn entity_index_sparse_set_index_roundtrip() {
+        use crate::storage::{SparseArray, SparseSetIndex};
+        use alloc::vec;
+
+        let idx = EntityIndex::from_raw_u32(1).unwrap();
+        let roundtripped = EntityIndex::get_sparse_set_index(idx.sparse_set_index());
+        assert_eq!(roundtripped, idx);
+
+        let entity = Entity::from_index(idx);
+        let roundtripped_entity = Entity::get_sparse_set_index(entity.sparse_set_index());
+        assert_eq!(roundtripped_entity, entity);
+
+        let mut sparse = SparseArray::<EntityIndex, &'static str>::new();
+        sparse.insert(idx, "hello");
+        let keys: Vec<EntityIndex> = sparse.iter().map(|(k, _)| k).collect();
+        assert_eq!(keys, vec![idx]);
+    }
+
+    /// Regression test for `SparseSetIndex` panic on `EntityIndex(0)`.
+    ///
+    /// # How this bug was found
+    /// Found and formally proved using Google Anneal (Profile v1, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/entity_sparse_set_index/`, theorem `Spec.sparseSetIndexAlwaysBroken`).
+    /// `EntityIndex(0).sparse_set_index()` returns `0usize`, and passing `0` to
+    /// `EntityIndex::from_bits(0)` hits `NonZero::<u32>::new(0) == None` and panics on `.unwrap()`.
+    #[test]
+    fn entity_index_zero_sparse_set_index_roundtrip() {
+        use crate::storage::SparseSetIndex;
+
+        let idx = EntityIndex::from_raw_u32(0).unwrap();
+        let roundtripped = EntityIndex::get_sparse_set_index(idx.sparse_set_index());
+        assert_eq!(roundtripped, idx);
+    }
 }

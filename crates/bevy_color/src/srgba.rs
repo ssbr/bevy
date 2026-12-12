@@ -543,4 +543,29 @@ mod tests {
         assert_eq!(BAD_LENGTH, Err(HexColorError::Length));
         assert!(matches!(BAD_DIGIT, Err(HexColorError::Parse(_))));
     }
+
+    /// Regression test for `Srgba::from_hex` / `Srgba::hex` erroneously accepting a leading `'+'`.
+    ///
+    /// # How this bug was found
+    /// Found by manual static audit of `crates/bevy_color/src/srgba.rs` while surveying
+    /// self-contained parsing functions for Google Anneal verification targets (documented as
+    /// Static Finding S3 in `anneal-proofs/REPORT.md`). After stripping an optional `'#'`,
+    /// `from_hex` delegates directly to `u16::from_str_radix` / `u32::from_str_radix`, which
+    /// accept a leading `'+'` sign — causing `"+FF"`, `"#+FF"`, `"+FFF"`, and `"+FFFFF"` to
+    /// parse as `Ok(...)` instead of `Err(HexColorError::Parse(_))`.
+    #[test]
+    fn hex_color_rejects_leading_plus() {
+        for invalid in ["+FF", "#+FF", "+FFF", "#+FFF", "+FFFFF", "#+FFFFF", "+FFFFFFF"] {
+            assert!(
+                matches!(Srgba::from_hex(invalid), Err(HexColorError::Parse(_))),
+                "expected Parse error for {invalid:?}, got {:?}",
+                Srgba::from_hex(invalid),
+            );
+            assert!(
+                matches!(Srgba::hex(invalid), Err(HexColorError::Parse(_))),
+                "expected Parse error for {invalid:?}, got {:?}",
+                Srgba::hex(invalid),
+            );
+        }
+    }
 }

@@ -478,4 +478,69 @@ mod tests {
         assert_eq!(r2.min, IVec2::new(-4, -4));
         assert_eq!(r2.max, IVec2::new(4, 4));
     }
+
+    /// Regression test for `IRect::inflate` returning a degenerate point `(min, min)` instead of
+    /// the documented `IRect::EMPTY`, which silently corrupts subsequent `IRect::union` calls.
+    ///
+    /// # How this bug was found
+    /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/bevy_math_rects/`, witness `Spec.qIrectInflateCollapse`). Shrinking
+    /// `[4, 6]` by `-2` returns `IRect { min: 4, max: 4 }` rather than `IRect::EMPTY`, so
+    /// `union([10, 20], collapsed)` returns `[4, 20]` instead of `[10, 20]`.
+    #[test]
+    fn rect_inflate_negative_returns_empty() {
+        let r = IRect::new(4, 4, 6, 6);
+        let collapsed = r.inflate(-2);
+        assert_eq!(collapsed, IRect::EMPTY);
+
+        let other = IRect::new(10, 10, 20, 20);
+        assert_eq!(other.union(collapsed), other);
+    }
+
+    /// Regression test for `IRect::from_center_size` failing to panic on `size = -1` in release
+    /// builds, violating its `# Panics` documentation.
+    ///
+    /// # How this bug was found
+    /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/bevy_math_rects/`, witnesses `Spec.qIrectFromCenterNeg1` and
+    /// `Spec.qIrectFromCenterNeg2`). `from_center_size` only checks `size >= 0` in a
+    /// `debug_assert!`, then divides `let half_size = size / 2` before calling
+    /// `from_center_half_size` which runs `assert!(half_size >= 0)`. For `size = -1`, integer
+    /// truncation gives `-1 / 2 == 0 >= 0`, so this test passes in debug builds but FAILS under
+    /// `cargo test -p bevy_math --release` because no panic occurs.
+    #[test]
+    #[should_panic]
+    fn rect_from_center_size_negative_one_panics() {
+        let _ = IRect::from_center_size(IVec2::ZERO, IVec2::splat(-1));
+    }
+
+    /// Regression test for `IRect::center` rounding negative odd rectangles upward toward zero
+    /// instead of down as documented.
+    ///
+    /// # How this bug was found
+    /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/bevy_math_rects/`, witness `Spec.qIrectCenterNegOdd`). `IRect::center`
+    /// computes `(self.max + self.min) / 2`, where Rust's `/` truncates toward zero: for
+    /// `[-2, -1]`, `(-1 + -2) / 2 == -1` (rounded up) instead of `-2` (rounded down).
+    #[test]
+    fn rect_center_negative_odd_rounds_down() {
+        let r = IRect::new(-2, -2, -1, -1);
+        assert_eq!(r.center(), IVec2::splat(-2));
+    }
+
+    /// Regression test for `IRect::center` overflowing `self.max + self.min` on large coordinates
+    /// (panicking in debug builds and wrapping outside the rectangle in release builds).
+    ///
+    /// # How this bug was found
+    /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/bevy_math_rects/`, witness `Spec.qIrectCenterOverflow`). For
+    /// `[i32::MAX - 2, i32::MAX]`, `self.max + self.min` overflows `i32` (debug panic; release
+    /// wraps to `-4 / 2 == -2`, which is outside the rectangle).
+    #[test]
+    fn rect_center_large_coords_no_overflow() {
+        let r = IRect::new(i32::MAX - 2, i32::MAX - 2, i32::MAX, i32::MAX);
+        let c = r.center();
+        assert_eq!(c, IVec2::splat(i32::MAX - 1));
+        assert!(r.contains(c));
+    }
 }

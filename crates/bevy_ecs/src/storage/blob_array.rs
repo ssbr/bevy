@@ -592,4 +592,112 @@ mod tests {
 
         world.spawn(PanicOnDrop);
     }
+
+    /// Regression test for safe-Rust double-drop / double-free UB in
+    /// `BlobArray::swap_remove_and_drop_unchecked_nonoverlapping` via `Table::swap_remove_unchecked`.
+    ///
+    /// # How this bug was found
+    /// Found by manual static audit of `crates/bevy_ecs/src/storage/blob_array.rs` while surveying
+    /// ECS storage primitives for Google Anneal verification targets (documented as Static Finding S1
+    /// in `anneal-proofs/REPORT.md`). Unlike `BlobArray::replace_unchecked`, `clear`, and
+    /// `drop_last_element`, `swap_remove_and_drop_unchecked_nonoverlapping` leaves `self.drop` set
+    /// while invoking `drop(to_remove)` *before* overwriting the slot or decrementing table length.
+    /// If `Drop::drop` panics on the first despawn, the owned `Box<u32>` is freed during unwind,
+    /// and dropping `World` drops the same already-dropped slot a second time (double-free UB in
+    /// 100% safe Rust). Fails with Undefined Behavior under Miri (`cargo +nightly miri test`).
+    #[cfg(feature = "std")]
+    #[test]
+    fn swap_remove_unwind_double_drop_table_ub() {
+        use alloc::{boxed::Box, sync::Arc};
+        use core::sync::atomic::{AtomicBool, Ordering};
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+
+        #[derive(Component)]
+        struct PanicOnceOnDrop {
+            _owned: Box<u32>,
+            should_panic: Arc<AtomicBool>,
+        }
+
+        impl Drop for PanicOnceOnDrop {
+            fn drop(&mut self) {
+                if self.should_panic.swap(false, Ordering::SeqCst) {
+                    panic!("panic during table swap_remove drop");
+                }
+            }
+        }
+
+        let mut world = World::new();
+        let e0 = world
+            .spawn(PanicOnceOnDrop {
+                _owned: Box::new(1),
+                should_panic: Arc::new(AtomicBool::new(true)),
+            })
+            .id();
+        world.spawn(PanicOnceOnDrop {
+            _owned: Box::new(2),
+            should_panic: Arc::new(AtomicBool::new(false)),
+        });
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            world.despawn(e0);
+        }));
+        assert!(result.is_err());
+
+        // Dropping `world` drops row 0 of the table column a second time, double-freeing `_owned`.
+        drop(world);
+    }
+
+    /// Regression test for safe-Rust double-drop / double-free UB in
+    /// `BlobArray::swap_remove_unchecked` via `ComponentSparseSet::remove_and_drop`.
+    ///
+    /// # How this bug was found
+    /// Found by manual static audit of `crates/bevy_ecs/src/storage/blob_array.rs` alongside the
+    /// `Table` path while surveying ECS storage primitives for Google Anneal targets (documented
+    /// as Static Finding S1 in `anneal-proofs/REPORT.md`). `BlobArray::swap_remove_unchecked`
+    /// invokes `drop(to_remove)` before moving the tail element into the slot, so a panicking
+    /// `Drop` leaves the already-dropped element live in the sparse set and causes a second drop /
+    /// double-free when `World` is dropped. Fails with Undefined Behavior under Miri
+    /// (`cargo +nightly miri test`).
+    #[cfg(feature = "std")]
+    #[test]
+    fn swap_remove_unwind_double_drop_sparse_set_ub() {
+        use alloc::{boxed::Box, sync::Arc};
+        use core::sync::atomic::{AtomicBool, Ordering};
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+
+        #[derive(Component)]
+        #[component(storage = "SparseSet")]
+        struct PanicOnceSparse {
+            _owned: Box<u32>,
+            should_panic: Arc<AtomicBool>,
+        }
+
+        impl Drop for PanicOnceSparse {
+            fn drop(&mut self) {
+                if self.should_panic.swap(false, Ordering::SeqCst) {
+                    panic!("panic during sparse_set swap_remove drop");
+                }
+            }
+        }
+
+        let mut world = World::new();
+        let e0 = world
+            .spawn(PanicOnceSparse {
+                _owned: Box::new(1),
+                should_panic: Arc::new(AtomicBool::new(true)),
+            })
+            .id();
+        world.spawn(PanicOnceSparse {
+            _owned: Box::new(2),
+            should_panic: Arc::new(AtomicBool::new(false)),
+        });
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            world.despawn(e0);
+        }));
+        assert!(result.is_err());
+
+        // Dropping `world` drops dense index 0 of the sparse set a second time, double-freeing `_owned`.
+        drop(world);
+    }
 }
