@@ -596,6 +596,12 @@ mod tests {
     /// Regression test for safe-Rust double-drop / double-free UB in
     /// `BlobArray::swap_remove_and_drop_unchecked_nonoverlapping` via `Table::swap_remove_unchecked`.
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `159e67d741d04c7efb0f7229982630b495ec8004` on **2026-12-09**
+    /// (*"Simplify Column::swap_remove_unchecked (#25629)"*; **2 days old** as of 2026-12-11 —
+    /// previously `swap_remove_and_drop_unchecked` called `swap_remove_unchecked` first and
+    /// dropped the returned `OwningPtr` after moving the tail element).
+    ///
     /// # How this bug was found
     /// Found by manual static audit of `crates/bevy_ecs/src/storage/blob_array.rs` while surveying
     /// ECS storage primitives for Google Anneal verification targets (documented as Static Finding S1
@@ -649,6 +655,10 @@ mod tests {
 
     /// Regression test for safe-Rust double-drop / double-free UB in
     /// `BlobArray::swap_remove_unchecked` via `ComponentSparseSet::remove_and_drop`.
+    ///
+    /// # Bug age & provenance
+    /// Introduced in commit `159e67d741d04c7efb0f7229982630b495ec8004` on **2026-12-09**
+    /// (*"Simplify Column::swap_remove_unchecked (#25629)"*; **2 days old** as of 2026-12-11).
     ///
     /// # How this bug was found
     /// Found by manual static audit of `crates/bevy_ecs/src/storage/blob_array.rs` alongside the

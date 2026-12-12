@@ -546,6 +546,12 @@ mod tests {
 
     /// Regression test for `Srgba::from_hex` / `Srgba::hex` erroneously accepting a leading `'+'`.
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `bc2ddce432bb9f2eec351360b38b95571028f7eb` on **2024-02-25**
+    /// (*"Simplified `bevy_color` `Srgba` hex string parsing (#12082)"*; ~2 years 9.5 months old
+    /// as of 2026-12-11; `from_hex` was extracted as `const fn` in `be6785514` on 2026-12-08
+    /// preserving the `from_str_radix` call).
+    ///
     /// # How this bug was found
     /// Found by manual static audit of `crates/bevy_color/src/srgba.rs` while surveying
     /// self-contained parsing functions for Google Anneal verification targets (documented as

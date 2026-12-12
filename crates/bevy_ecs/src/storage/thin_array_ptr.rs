@@ -350,6 +350,11 @@ mod tests {
 
     /// Regression test for immediate UB in `ThinArrayPtr::last_element` when `current_len == 0`.
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `9bda913e36dcc80e3aff675badcf23dc81a64c6e` on **2024-09-16**
+    /// (*"Remove redundent information and optimize dynamic allocations in `Table` (#12929)"*;
+    /// ~2 years 3 months old as of 2026-12-11).
+    ///
     /// # How this bug was found
     /// Found and formally proved using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
     /// see `anneal-proofs/thin_array_ptr/`). While formally verifying `ThinArrayPtr::last_element`,
@@ -373,6 +378,11 @@ mod tests {
     /// the public `ThinArrayPtr::clear_elements` / `ThinArrayPtr::drop` API for any `T` with
     /// `needs_drop::<T>() == true`.
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `9bda913e36dcc80e3aff675badcf23dc81a64c6e` on **2024-09-16**
+    /// (*"Remove redundent information and optimize dynamic allocations in `Table` (#12929)"*;
+    /// ~2 years 3 months old as of 2026-12-11).
+    ///
     /// # How this bug was found
     /// Found as the public entry point to the `ThinArrayPtr::last_element(0)` UB formally proved
     /// in Google Anneal (`anneal-proofs/thin_array_ptr/`). `clear_elements` loops with
@@ -390,6 +400,11 @@ mod tests {
     }
 
     /// Regression test for ZST `GlobalAlloc::dealloc` UB in `ThinArrayPtr::drop`.
+    ///
+    /// # Bug age & provenance
+    /// Introduced in commit `9bda913e36dcc80e3aff675badcf23dc81a64c6e` on **2024-09-16**
+    /// (*"Remove redundent information and optimize dynamic allocations in `Table` (#12929)"*;
+    /// ~2 years 3 months old as of 2026-12-11).
     ///
     /// # How this bug was found
     /// Found by manual static audit of `ThinArrayPtr` while surveying `crates/bevy_ecs/src/storage/`

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": ".",
+    "crate_root": "subject.rs",
+    "crate_name": "bevy_ecs_remote_allocator_chunks",
+    "source_files": ["subject.rs"]
+  },
+  "scope": {
+    "kind": "selected_unit",
+    "roots": ["capacity_of_chunk", "index_info"]
+  },
+  "proof": {
+    "source_root": ".",
+    "sources": [
+      { "module": "Spec", "path": "Spec.lean", "role": "specification" },
+      { "module": "Proof", "path": "Proof.lean", "role": "proof" }
+    ]
+  }
+}

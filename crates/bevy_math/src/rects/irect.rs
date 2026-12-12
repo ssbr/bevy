@@ -482,6 +482,10 @@ mod tests {
     /// Regression test for `IRect::inflate` returning a degenerate point `(min, min)` instead of
     /// the documented `IRect::EMPTY`, which silently corrupts subsequent `IRect::union` calls.
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `942766c485d132087e26c244b99bc6e2a7f2c4a5` on **2023-06-13**
+    /// (*"Add integer equivalents for `Rect` (#7984)"*; ~3 years 6 months old as of 2026-12-11).
+    ///
     /// # How this bug was found
     /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
     /// see `anneal-proofs/bevy_math_rects/`, witness `Spec.qIrectInflateCollapse`). Shrinking
@@ -500,6 +504,10 @@ mod tests {
     /// Regression test for `IRect::from_center_size` failing to panic on `size = -1` in release
     /// builds, violating its `# Panics` documentation.
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `942766c485d132087e26c244b99bc6e2a7f2c4a5` on **2023-06-13**
+    /// (*"Add integer equivalents for `Rect` (#7984)"*; ~3 years 6 months old as of 2026-12-11).
+    ///
     /// # How this bug was found
     /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
     /// see `anneal-proofs/bevy_math_rects/`, witnesses `Spec.qIrectFromCenterNeg1` and
@@ -517,6 +525,10 @@ mod tests {
     /// Regression test for `IRect::center` rounding negative odd rectangles upward toward zero
     /// instead of down as documented.
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `942766c485d132087e26c244b99bc6e2a7f2c4a5` on **2023-06-13**
+    /// (*"Add integer equivalents for `Rect` (#7984)"*; ~3 years 6 months old as of 2026-12-11).
+    ///
     /// # How this bug was found
     /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
     /// see `anneal-proofs/bevy_math_rects/`, witness `Spec.qIrectCenterNegOdd`). `IRect::center`
@@ -530,6 +542,10 @@ mod tests {
 
     /// Regression test for `IRect::center` overflowing `self.max + self.min` on large coordinates
     /// (panicking in debug builds and wrapping outside the rectangle in release builds).
+    ///
+    /// # Bug age & provenance
+    /// Introduced in commit `942766c485d132087e26c244b99bc6e2a7f2c4a5` on **2023-06-13**
+    /// (*"Add integer equivalents for `Rect` (#7984)"*; ~3 years 6 months old as of 2026-12-11).
     ///
     /// # How this bug was found
     /// Found and formally refuted using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;

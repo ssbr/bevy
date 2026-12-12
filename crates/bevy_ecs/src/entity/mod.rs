@@ -1702,6 +1702,11 @@ mod tests {
     /// Regression test for `SparseSetIndex` corruption on all non-zero `EntityIndex` values
     /// (and transitively `Entity` and `SparseArray<EntityIndex, V>::iter()`).
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `0b4858726c75c80d7aee66c8cd44d7970be3867d` on **2025-05-07**
+    /// (*"Make `entity::index` non max (#18704)"*; ~1 year 7 months old as of 2026-12-11;
+    /// later renamed `EntityRow` -> `EntityIndex` in `279a8678d` on 2025-11-03).
+    ///
     /// # How this bug was found
     /// Found and universally proved using Google Anneal (Profile v1, ExecSeal Tier 1 `linux_bwrap`;
     /// see `anneal-proofs/entity_sparse_set_index/`, theorem `Spec.sparseSetIndexAlwaysBroken`).
@@ -1731,6 +1736,10 @@ mod tests {
 
     /// Regression test for `SparseSetIndex` panic on `EntityIndex(0)`.
     ///
+    /// # Bug age & provenance
+    /// Introduced in commit `0b4858726c75c80d7aee66c8cd44d7970be3867d` on **2025-05-07**
+    /// (*"Make `entity::index` non max (#18704)"*; ~1 year 7 months old as of 2026-12-11).
+    ///
     /// # How this bug was found
     /// Found and formally proved using Google Anneal (Profile v1, ExecSeal Tier 1 `linux_bwrap`;
     /// see `anneal-proofs/entity_sparse_set_index/`, theorem `Spec.sparseSetIndexAlwaysBroken`).
@@ -1743,5 +1752,71 @@ mod tests {
         let idx = EntityIndex::from_raw_u32(0).unwrap();
         let roundtripped = EntityIndex::get_sparse_set_index(idx.sparse_set_index());
         assert_eq!(roundtripped, idx);
+    }
+
+    /// Safe-Rust Miri UB regression test for `EntityAllocator::alloc_many` underflowing
+    /// `FreeCountState` into `DISABLING_BIT`, corrupting the free-list length to `u32::MAX`,
+    /// permanently deadlocking `RemoteAllocator`, and causing a null-pointer dereference UB
+    /// on the very next safe `EntityAllocator::alloc()`.
+    ///
+    /// Run under Miri to observe Undefined Behavior from 100% safe Rust:
+    /// `cargo +nightly miri test -p bevy_ecs --lib entity::tests::entity_allocator_alloc_many_underflow_null_deref_ub`
+    ///
+    /// # Bug age & provenance
+    /// Introduced in commit `1bd6400e51c45237d8dcb9815e41a1b1de222633` on **2026-01-22**
+    /// (*"Remote entity reservation v9 (#18670)"*; ~10.5 months old as of 2026-12-11).
+    ///
+    /// # How this bug was found
+    /// Found and universally proved using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/remote_allocator_state/`, theorem `Spec.remoteAllocatorBugs`).
+    /// `FreeCount::pop(num)` unconditionally subtracts `num | GENERATION_BIT` from the packed
+    /// `u64` state without rolling back when `FreshAllocator::alloc_many` panics. Anneal proved
+    /// both the concrete witness (`alloc_many(u32::MAX)` then `alloc_many(2)`) and the universal
+    /// threshold theorem that for EVERY pair `n1, n2: u32` with `n1 + n2 > 2^32`, two panicked
+    /// `alloc_many` calls flip `DISABLING_BIT` (bit 33) from `0` to `1` and wrap `length()` from
+    /// `0` to a positive value (`u32::MAX` for `(u32::MAX, 2)`), causing the next safe
+    /// `allocator.alloc()` to read through uninitialized chunk 23's null pointer (`Chunk::get`).
+    #[cfg(feature = "std")]
+    #[test]
+    fn entity_allocator_alloc_many_underflow_null_deref_ub() {
+        let allocator = EntityAllocator::default();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = allocator.alloc_many(u32::MAX);
+        }));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = allocator.alloc_many(2);
+        }));
+        // In 100% safe Rust, `allocator.alloc()` now sees `FreeCountState::length() == u32::MAX`
+        // with zero freed entities and dereferences uninitialized chunk 23 (`first == null`): UB!
+        let _ = allocator.alloc();
+    }
+
+    /// Safe-Rust regression test for `EntityAllocator::alloc_many` wrapping `next_entity_index`
+    /// before panicking, causing the next safe `EntityAllocator::alloc()` to hand out a
+    /// duplicate live `Entity` without it ever being freed.
+    ///
+    /// # Bug age & provenance
+    /// Introduced in commit `1bd6400e51c45237d8dcb9815e41a1b1de222633` on **2026-01-22**
+    /// (*"Remote entity reservation v9 (#18670)"*; ~10.5 months old as of 2026-12-11).
+    ///
+    /// # How this bug was found
+    /// Found and formally proved using Google Anneal (Profile v2, ExecSeal Tier 1 `linux_bwrap`;
+    /// see `anneal-proofs/remote_allocator_state/`, theorem `Spec.remoteAllocatorBugs`).
+    /// `FreshAllocator::alloc_many(count)` executes `self.next_entity_index.fetch_add(count)`
+    /// (which wraps modulo `2^32`) BEFORE checking `start_new.checked_add(count)` and panicking.
+    /// Starting from `e0 = allocator.alloc()` (`Entity(0v0)`, `next_entity_index = 1`),
+    /// `alloc_many(u32::MAX)` wraps `next_entity_index` from `1` back to `0` and panics while
+    /// `FreeCountState` stays empty (`length = 0`, `is_disabled = false`). The next safe
+    /// `allocator.alloc()` therefore allocates `Entity(0v0)` a second time (`e1 == e0`).
+    #[cfg(feature = "std")]
+    #[test]
+    fn entity_allocator_alloc_many_wraparound_duplicate_entity() {
+        let allocator = EntityAllocator::default();
+        let e0 = allocator.alloc();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = allocator.alloc_many(u32::MAX);
+        }));
+        let e1 = allocator.alloc();
+        assert_ne!(e0, e1, "EntityAllocator returned duplicate live entity {e0}");
     }
 }
